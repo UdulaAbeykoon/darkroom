@@ -92,7 +92,7 @@ import "./import-management.css";
 import { ImageEngine } from "./lib/imageEngine";
 import { solveGuidedUpright } from "./lib/guidedUpright";
 import { applyPresetAtAmount } from "./lib/presetMath";
-import { CAMERA_RAW_ACCEPT, cameraRawInfo, fullRenderForPhoto, fullRenderBlobForPhoto, renderBlobForPhoto } from "./lib/rawImage";
+import { CAMERA_RAW_ACCEPT, cameraRawInfo, fullRenderForPhoto, fullRenderBlobForPhoto, needsRawRenderUpgrade, renderBlobForPhoto } from "./lib/rawImage";
 import { mergeSynchronizedSettings } from "./lib/syncSettings";
 import { CROP_OVERLAY_SEQUENCE } from "./types";
 import {
@@ -733,7 +733,7 @@ export default function App() {
 
   useEffect(() => {
     if (mode !== "develop" || !activePhoto || !cameraRawInfo(activePhoto)) return;
-    if (activePhoto.renderKind || failedRawUpgradesRef.current.has(activePhoto.blob)) return;
+    if (!needsRawRenderUpgrade(activePhoto) || failedRawUpgradesRef.current.has(activePhoto.blob)) return;
     let cancelled = false;
     const photo = activePhoto;
     void fullRenderForPhoto(photo, true).then((render) => {
@@ -746,6 +746,7 @@ export default function App() {
         renderKind: render.renderKind,
       }), true);
       if (render.renderKind === "camera-jpeg") {
+        failedRawUpgradesRef.current.add(photo.blob);
         notify("This RAW compression is not supported for full-quality editing. Its camera preview is shown; Original export preserves the RAW file.");
       }
     }).catch((error) => {

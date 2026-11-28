@@ -5,6 +5,8 @@
  *   node scripts/check-photo-quality.mjs /path/to/photo.NEF http://127.0.0.1:4175
  * Add --preview-only=/path/to/unsupported-compression.NEF to verify that its
  * exact original remains downloadable while full-quality rendered export fails.
+ * Add --legacy-camera-jpeg to replace the first supported RAW's working image
+ * with a JPEG in this isolated test catalog, then verify its automatic upgrade.
  * For multiple RAWs, RAW_EXPECTED_DIMENSIONS may be a JSON object mapping each
  * basename to [width, height]. Supply independently verified full dimensions.
  * QUALITY_OUTPUT_DIR defaults to /tmp/darkroom-photo-quality. Downloads, a
@@ -19,9 +21,11 @@ import { basename, join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const url = args.find((arg) => /^https?:\/\//.test(arg)) || "http://127.0.0.1:4175";
-const rawPaths = args.filter((arg) => !/^https?:\/\//.test(arg) && !arg.startsWith("--preview-only=")).map((path) => resolve(path));
+const legacyCameraJpeg = args.includes("--legacy-camera-jpeg");
+const rawPaths = args.filter((arg) => !/^https?:\/\//.test(arg) && !arg.startsWith("--preview-only=") && arg !== "--legacy-camera-jpeg").map((path) => resolve(path));
 const previewPaths = args.filter((arg) => arg.startsWith("--preview-only=")).map((arg) => resolve(arg.slice("--preview-only=".length)));
 assert.ok(rawPaths.length + previewPaths.length, "Pass at least one real camera RAW fixture path.");
+assert.ok(!legacyCameraJpeg || rawPaths.length, "--legacy-camera-jpeg requires a supported RAW fixture.");
 const expectedInput = process.env.RAW_EXPECTED_DIMENSIONS || "";
 const expectedDimensions = /^\d+x\d+$/.test(expectedInput)
   ? { [basename(rawPaths[0])]: expectedInput.split("x").map(Number) }
@@ -77,8 +81,8 @@ async function storedPhoto(name) {
   }), name);
 }
 
-async function waitStored(name, predicate, message) {
-  const deadline = Date.now() + 30_000;
+async function waitStored(name, predicate, message, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
   let photo;
   do {
     photo = await storedPhoto(name);
@@ -86,6 +90,42 @@ async function waitStored(name, predicate, message) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   } while (Date.now() < deadline);
   assert.fail(`${message}: ${JSON.stringify(photo)}`);
+}
+
+async function seedLegacyCameraJpeg(name) {
+  // This only touches the fresh test browser's catalog. Keep the RAW and edit
+  // recipe intact while reproducing a record saved by the old HE preview path.
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  return page.evaluate(async (name) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkroom-catalog");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const photo = await new Promise((resolve, reject) => {
+        const request = db.transaction("photos", "readonly").objectStore("photos").getAll();
+        request.onsuccess = () => resolve(request.result.find((photo) => photo.name === name));
+        request.onerror = () => reject(request.error);
+      });
+      if (!photo?.renderBlob) throw new Error(`Missing working image for ${name}`);
+      const bitmap = await createImageBitmap(photo.renderBlob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      canvas.width = 1; canvas.height = 1;
+      if (jpeg.type !== "image/jpeg") throw new Error("Could not create the legacy JPEG fixture");
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction("photos", "readwrite");
+        transaction.objectStore("photos").put({ ...photo, renderBlob: jpeg, renderKind: "camera-jpeg" });
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error ?? new Error("Legacy catalog write aborted"));
+      });
+      return { id: photo.id, edits: photo.edits, width: photo.width, height: photo.height, originalBytes: photo.blob.size };
+    } finally { db.close(); }
+  }, name);
 }
 
 async function openPhoto(name) {
@@ -384,6 +424,26 @@ try {
       baselinePng: reportImage(baseline), jpeg100: reportImage(jpeg), jpegVersusPng: jpegDifference,
       editedPng: reportImage(edited), exposureDifference: editDifference, catalog: await storedPhoto(fixture.name) });
     completed(`${fixture.name}: exact originals before/after edits, full-resolution PNG/JPEG100, and measurable exposure rendering`);
+    if (legacyCameraJpeg && fixture.path === rawPaths[0]) {
+      const legacy = await seedLegacyCameraJpeg(fixture.name);
+      assert.equal((await storedPhoto(fixture.name)).renderKind, "camera-jpeg");
+      await page.reload({ waitUntil: "networkidle" });
+      await page.locator(".blocking-status").waitFor({ state: "hidden" });
+      await openPhoto(fixture.name);
+      const upgraded = await waitStored(fixture.name,
+        (photo) => photo.renderKind === "full-resolution" && photo.renderType === "image/png",
+        "Legacy camera-JPEG record upgraded and saved", 180_000);
+      assert.equal(upgraded.id, legacy.id, "Upgrade preserves catalog identity");
+      assert.deepEqual([upgraded.width, upgraded.height], fixture.dimensions);
+      assert.deepEqual(upgraded.edits, legacy.edits, "Upgrade preserves all existing edits");
+      const upgradedExport = await inspectImage(await exportImage("image/png", `${base}-legacy-upgraded-full`));
+      assert.deepEqual([upgradedExport.width, upgradedExport.height], fixture.dimensions);
+      assert.deepEqual(upgradedExport.rgb, edited.rgb, "Upgraded RAW renders the same edited pixels as a fresh decode");
+      const upgradedOriginal = await downloadOriginal(fixture.name);
+      assert.equal(upgradedOriginal.sha256, fixture.sha256, "Legacy upgrade preserves the exact original RAW");
+      rawMetric.legacyUpgrade = { catalog: upgraded, export: reportImage(upgradedExport), original: upgradedOriginal };
+      completed(`${fixture.name}: legacy camera-JPEG record upgrades to full-resolution PNG while preserving identity, edits, rendered pixels, and exact original bytes`);
+    }
   }
 
   const name = "quality-landscape.png";

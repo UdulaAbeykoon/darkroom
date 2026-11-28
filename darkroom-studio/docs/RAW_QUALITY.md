@@ -1,6 +1,7 @@
 # RAW quality and Lightroom comparison
 
 Audited on 2026-11-22 using public camera files and isolated Chromium catalogs.
+Nikon HE/HE* decoding and existing-catalog upgrades were rechecked on 2026-11-28.
 The Lightroom comparison is based on Adobe documentation, not a pixel comparison
 against exports made by Lightroom.
 
@@ -31,9 +32,12 @@ and preserve row orientation. The D850 exported at the full 8288 × 5520 dimensi
 Ordinary zoom previews reconcile their actual allocated buffer with their viewport
 so browser memory limits do not clip the image or misalign crop/pointer coordinates.
 
-Nikon high-efficiency NEFs that the decoder cannot demosaic are marked **Camera
-JPEG preview**. Edited export is blocked instead of presenting that embedded JPEG
-as full-quality RAW output. Original export remains exact.
+Nikon HE and HE* sensor data are decoded by the bundled LibRaw 202611 snapshot.
+Saved **Camera JPEG preview** records are rebuilt from their originals on entering
+Develop or requesting an edited export. A camera JPEG is used for preview only
+if actual decoding fails, and it is never passed off as full-quality RAW output.
+Original export remains exact. See [the decoder build](../vendor/README.md) for
+pinned sources and reproduction instructions.
 
 ## Comparison
 
@@ -72,21 +76,29 @@ dimensions include sensor margins and can differ from the camera's active crop.
 | --- | ---: | --- | --- |
 | [Nikon D750, lossless 14-bit](https://raw.pixls.us/data/Nikon/D750/lossless_compressed_14_bit.NEF) | 26,336,302 | 6032 × 4032 | `f90deb2819863f5a6ca9913c255fdd83a94963f4284eb88df9d389da7a6c7665` |
 | [Nikon D850, lossless 14-bit](https://raw.pixls.us/data/Nikon/D850/Nikon-D850-14bit-lossless-compressed.NEF) | 55,196,715 | 8288 × 5520 | `0c9438258ddae5260b9f5a1aace6658a723f1cb1acace3a6cb507116dc6da4f2` |
-| [Nikon Z8, high efficiency](https://raw.pixls.us/data/Nikon/Z%208/Nikon_Z8_high_efficiency_low.NEF) | 24,384,512 | Preview-only; exact Original export | `82df041542b8d328738443bb5ff3373b396e406ecc8cbe7dc3b35252790c53e7` |
+| [Nikon Z8, high efficiency](https://raw.pixls.us/data/Nikon/Z%208/Nikon_Z8_high_efficiency_low.NEF) | 24,384,512 | 8280 × 5520 | `82df041542b8d328738443bb5ff3373b396e406ecc8cbe7dc3b35252790c53e7` |
+| [Nikon Z8, high efficiency star](https://raw.pixls.us/data/Nikon/Z%208/Nikon_Z8_raw_high_efficiency_hight.NEF) | 35,744,768 | 8280 × 5520 | `ea8b093cd11c946c5eeb501b775859e8e617ce1d79577abc41b233c339e4004c` |
+| [Nikon Z6 III, high efficiency star](https://raw.pixls.us/getfile.php/7815/nice/Nikon%20-%20Z6_3%20-%208bit%20compressed%20%283%3A2%29.NEF) | 19,554,816 | 6064 × 4040 | `10eea35531eb5427c171ab5158d064b79844a9fe039f8ca971b20c4f3be36cfd` |
 
 Save them locally with the names used below, then run against a development server
 or served production build:
 
 ```bash
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs \
-RAW_EXPECTED_DIMENSIONS='{"nikon-d750-14bit.NEF":[6032,4032],"nikon-d850-14bit.NEF":[8288,5520]}' \
+RAW_EXPECTED_DIMENSIONS='{"nikon-z8-he.NEF":[8280,5520],"nikon-z8-he-star.NEF":[8280,5520],"nikon-z6iii-he-star.NEF":[6064,4040],"nikon-d750-14bit.NEF":[6032,4032]}' \
 QUALITY_OUTPUT_DIR=/tmp/darkroom-photo-quality \
-node scripts/check-photo-quality.mjs \
+node scripts/check-photo-quality.mjs --legacy-camera-jpeg \
+  /path/to/nikon-z8-he.NEF \
+  /path/to/nikon-z8-he-star.NEF \
+  /path/to/nikon-z6iii-he-star.NEF \
   /path/to/nikon-d750-14bit.NEF \
-  /path/to/nikon-d850-14bit.NEF \
-  --preview-only=/path/to/nikon-z8-he.NEF \
   http://127.0.0.1:4175
 ```
+
+The `--legacy-camera-jpeg` check replaces the first RAW working image in the
+isolated test catalog with a JPEG, reloads Develop, and checks that it upgrades
+to the full-resolution PNG while preserving its ID, edits, output pixels, and
+original-file hash.
 
 The harness records GPU limits. Chromium's default headless SwiftShader renderer
 can expose an 8192-pixel texture limit, which cannot hold the D850's 8288-pixel
