@@ -278,7 +278,7 @@ export default function ExportDialog({
                       : "JPEG and WebP use lossy compression, even at quality 100. Edited exports use 8-bit sRGB; original metadata is not included."}
                 </p>
                 {!original && photo.renderKind === "camera-jpeg" ? (
-                  <p className="lrc-export-note" role="status">This RAW compression only supports a camera preview. Choose Original file to preserve the full RAW quality.</p>
+                  <p className="lrc-export-note" role="status">This photo has a saved camera preview. Export will decode the original RAW at full resolution; if decoding fails, Original file preserves the RAW.</p>
                 ) : null}
               </div>
             </ExportSection>

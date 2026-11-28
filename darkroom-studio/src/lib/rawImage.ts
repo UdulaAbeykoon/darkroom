@@ -178,9 +178,8 @@ function metadataFromRaw(metadata: LibRawMetadata | undefined): PhotoMetadata {
 }
 
 /**
- * Nikon HE/HE* NEFs use a proprietary compression that this LibRaw WASM build
- * cannot demosaic reliably. Those files carry a full-resolution, oriented JPEG
- * specifically for compatible viewers, so use it as the editable render proxy.
+ * If a Nikon HE/HE* decode fails, retain its full-size camera JPEG for viewing.
+ * This fallback is never accepted as a full-quality edited export source.
  */
 export function highEfficiencyNefPreview(
   metadata: LibRawMetadata | undefined,
@@ -326,7 +325,7 @@ function rawDecodeError(error: unknown): Error {
 }
 
 /**
- * Demosaics one camera RAW locally. The decoder and its 1.4 MB WASM runtime are
+ * Demosaics one camera RAW locally. The decoder and its 1.7 MB WASM runtime are
  * loaded only after a RAW file is selected, and the worker is always released.
  */
 async function decodeRaw(file: Blob): Promise<DecodedCameraRaw> {
@@ -353,23 +352,6 @@ async function decodeRaw(file: Blob): Promise<DecodedCameraRaw> {
       .includes("nikon")
       ? await decoder.metadata(true).catch(() => basicMetadata)
       : basicMetadata;
-    if (NIKON_HIGH_EFFICIENCY_COMPRESSION.has(
-      metadata?.nikon?.NEFCompression ?? -1,
-    )) {
-      const thumbnail = await decoder.thumbnailData().catch(() => undefined);
-      const preview = highEfficiencyNefPreview(metadata, thumbnail);
-      if (preview) {
-        return {
-          ...preview,
-          metadata: metadataFromRaw(metadata),
-          renderKind: "camera-jpeg",
-        };
-      }
-      throw new Error(
-        "This Nikon high-efficiency RAW is unsupported and has no usable full-size camera JPEG. The original has not been changed.",
-      );
-    }
-
     // Check before demosaicing where possible, then validate the actual output
     // in rawPixelsToRgba. Metadata can include sensor borders, so this is only
     // a safety ceiling; we never infer an output scale from it.
@@ -379,8 +361,21 @@ async function decodeRaw(file: Blob): Promise<DecodedCameraRaw> {
       );
     }
 
-    const image = await decoder.imageData();
-    if (!image) throw new Error("The RAW decoder returned no image pixels.");
+    let image: LibRawImageData | undefined;
+    try {
+      image = await decoder.imageData();
+      if (!image) throw new Error("The RAW decoder returned no image pixels.");
+    } catch (error) {
+      // The bundled LibRaw snapshot decodes Nikon HE/HE* sensor data. Only use
+      // the camera JPEG when decoding actually fails, never based on its tag.
+      if (!NIKON_HIGH_EFFICIENCY_COMPRESSION.has(metadata?.nikon?.NEFCompression ?? -1)) {
+        throw error;
+      }
+      const thumbnail = await decoder.thumbnailData().catch(() => undefined);
+      const preview = highEfficiencyNefPreview(metadata, thumbnail);
+      if (!preview) throw error;
+      return { ...preview, metadata: metadataFromRaw(metadata), renderKind: "camera-jpeg" };
+    }
     const pixels = rawPixelsToRgba(image);
     // The WASM runtime starts with a large shared heap. Release it before the
     // browser allocates its canvas backing store and PNG encoder buffers.
@@ -416,6 +411,12 @@ export function decodeCameraRaw(file: Blob): Promise<DecodedCameraRaw> {
 let cachedSource: Blob | undefined;
 let cachedDecoded: DecodedCameraRaw | undefined;
 const pendingDecodes = new WeakMap<Blob, Promise<DecodedCameraRaw>>();
+
+/** Previously imported camera JPEGs must be rebuilt after a decoder upgrade. */
+export function needsRawRenderUpgrade(photo: RenderablePhoto): boolean {
+  return isCameraRawFile(photo) &&
+    !(photo.renderKind === "full-resolution" && photo.renderBlob?.type === "image/png");
+}
 
 /**
  * Resolve a verified full-resolution source for Develop and edited export.

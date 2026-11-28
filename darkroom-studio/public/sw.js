@@ -11,7 +11,7 @@ const SCOPE_URL = new URL(self.registration.scope);
 const CACHE_NAMESPACE = `${DARKROOM_CACHE_PREFIX}${encodeURIComponent(
   SCOPE_URL.pathname,
 )}-`;
-const CACHE_NAME = `${CACHE_NAMESPACE}app-v6`;
+const CACHE_NAME = `${CACHE_NAMESPACE}app-v7`;
 const RETIRED_CACHE_NAMESPACE = `${RETIRED_CACHE_PREFIX}${encodeURIComponent(
   SCOPE_URL.pathname,
 )}-`;

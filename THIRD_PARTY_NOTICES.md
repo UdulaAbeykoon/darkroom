@@ -6,7 +6,10 @@ packages' published license files.
 
 ## LibRaw WASM
 
-Darkroom uses `libraw-wasm` 1.6.0 for local camera RAW decoding.
+Darkroom uses a source-built `libraw-wasm` 1.6.0 wrapper with LibRaw snapshot
+`09b14e753d741bfb1069ec486eaceb927b29f61b` for local camera RAW decoding.
+The package is pinned as `1.6.0-darkroom.20261128`. See
+[decoder build details](darkroom-studio/vendor/README.md).
 
 - The JavaScript wrapper is copyright its authors and distributed under the
   ISC License: <https://github.com/ybouane/LibRaw-Wasm>
@@ -17,8 +20,11 @@ Darkroom uses `libraw-wasm` 1.6.0 for local camera RAW decoding.
 - LibRaw source and licensing information are available from
   <https://github.com/LibRaw/LibRaw> and <https://www.libraw.org/about>.
 
-Darkroom does not modify the bundled LibRaw decoder. RAW decoding runs locally;
-selected photographs are not uploaded by the application.
+The LibRaw and wrapper sources are unmodified; Darkroom rebuilds them with the
+pinned toolchain and flags documented alongside the package. Complete LibRaw,
+Little CMS, JPEG, PNG, zlib, and Emscripten license notices are included under
+`licenses/` in the vendored package. RAW decoding runs locally; selected
+photographs are not uploaded by the application.
 
 ## Other direct dependencies
 

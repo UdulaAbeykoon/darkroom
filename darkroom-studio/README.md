@@ -97,8 +97,10 @@ selects half-resolution decoding. Existing RAW catalogs with JPEG working
 images are rebuilt from their originals for Develop and edited export.
 The working pixels are still 8-bit sRGB: lossless PNG encoding does not preserve
 all sensor precision or offer a native high-bit-depth RAW editing pipeline.
-Nikon high-efficiency compression that the decoder cannot process is explicitly
-preview-only; edited export is blocked and Original export remains available.
+Nikon HE and HE* compression are decoded from sensor data using the bundled
+LibRaw snapshot. Previously imported camera previews are rebuilt from their
+originals when opened in Develop or exported. If decoding still fails, a usable
+camera JPEG remains preview-only; Original export preserves the RAW bytes.
 Older catalogs containing semantic/depth estimates retain their saved
 rendering for compatibility, but these tools can no longer be created. There is
 no connected AI service. Heal is a luminance-matched clone

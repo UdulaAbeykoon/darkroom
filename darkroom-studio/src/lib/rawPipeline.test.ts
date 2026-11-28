@@ -114,7 +114,20 @@ describe("quality-safe RAW routing", () => {
     expect(mock.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it("never presents a high-efficiency Nikon camera JPEG as a full-quality edited export", async () => {
+  it.each([13, 14])("demosaics Nikon high-efficiency compression %i instead of using its JPEG", async (compression) => {
+    mock.metadata.mockResolvedValue({ camera_make: "Nikon", width: 2, height: 1, nikon: { NEFCompression: compression } });
+    const { fullRenderForPhoto } = await import("./rawImage");
+    const source = { ...photo(), renderKind: "camera-jpeg" as const };
+    const result = await fullRenderForPhoto(source);
+    expect(result).toMatchObject({ width: 2, height: 1, renderKind: "full-resolution" });
+    expect(result.blob.type).toBe("image/png");
+    expect(mock.imageData).toHaveBeenCalledTimes(1);
+    expect(mock.thumbnailData).not.toHaveBeenCalled();
+    expect(await source.blob.text()).toBe("original sensor bytes");
+  });
+
+  it("never presents a failed high-efficiency decode's JPEG as a full-quality edited export", async () => {
+    mock.imageData.mockRejectedValueOnce(new Error("unsupported HE variant"));
     mock.metadata.mockResolvedValue({ camera_make: "Nikon", width: 6000, height: 4000, nikon: { NEFCompression: 13 } });
     mock.thumbnailData.mockResolvedValue({ format: "jpeg", width: 6000, height: 4000, data: new Uint8Array([255, 216, 255, 217]) });
     const { fullRenderForPhoto } = await import("./rawImage");
@@ -123,15 +136,36 @@ describe("quality-safe RAW routing", () => {
     const preview = await fullRenderForPhoto(source, true);
     expect(preview.renderKind).toBe("camera-jpeg");
     expect(preview.blob.type).toBe("image/jpeg");
-    expect(mock.imageData).not.toHaveBeenCalled();
+    expect(mock.imageData).toHaveBeenCalledTimes(1);
+    expect(mock.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it("fails clearly for unsupported Nikon compression without a full-size camera preview", async () => {
+  it("preserves the decode error for Nikon compression without a full-size camera preview", async () => {
+    mock.imageData.mockRejectedValueOnce(new Error("unsupported HE variant"));
     mock.metadata.mockResolvedValue({ camera_make: "Nikon", width: 6000, height: 4000, nikon: { NEFCompression: 14 } });
     const { decodeCameraRaw } = await import("./rawImage");
-    await expect(decodeCameraRaw(photo().blob)).rejects.toThrow(/no usable full-size camera JPEG/);
-    expect(mock.imageData).not.toHaveBeenCalled();
+    await expect(decodeCameraRaw(photo().blob)).rejects.toThrow(/unsupported HE variant/);
+    expect(mock.imageData).toHaveBeenCalledTimes(1);
     expect(mock.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects oversized Nikon HE files before decoding or falling back to their preview", async () => {
+    mock.metadata.mockResolvedValue({ camera_make: "Nikon", width: 10_000, height: 8_000, nikon: { NEFCompression: 13 } });
+    const { decodeCameraRaw } = await import("./rawImage");
+    await expect(decodeCameraRaw(photo().blob)).rejects.toThrow(/50-megapixel/);
+    expect(mock.imageData).not.toHaveBeenCalled();
+    expect(mock.thumbnailData).not.toHaveBeenCalled();
+  });
+
+  it("upgrades saved camera JPEG and legacy RAW catalogs without rebuilding verified PNGs", async () => {
+    const { needsRawRenderUpgrade } = await import("./rawImage");
+    const source = photo();
+    expect(needsRawRenderUpgrade(source)).toBe(true);
+    expect(needsRawRenderUpgrade({ ...source, renderKind: "camera-jpeg" })).toBe(true);
+    expect(needsRawRenderUpgrade({ ...source, renderKind: "embedded-preview" })).toBe(true);
+    expect(needsRawRenderUpgrade({ ...source, renderKind: "full-resolution" })).toBe(true);
+    expect(needsRawRenderUpgrade({ ...source, renderKind: "full-resolution", renderBlob: new Blob(["png"], { type: "image/png" }) })).toBe(false);
+    expect(needsRawRenderUpgrade({ ...source, name: "photo.jpg", type: "image/jpeg" })).toBe(false);
   });
 
   it("reuses verified full-resolution PNGs but rebuilds JPEGs even with an incorrect quality marker", async () => {

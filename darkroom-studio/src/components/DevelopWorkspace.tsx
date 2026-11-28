@@ -2544,7 +2544,7 @@ export default function DevelopWorkspace(props: Props) {
           <strong
             role={photo.renderKind === "camera-jpeg" ? "status" : undefined}
             title={photo.renderKind === "camera-jpeg"
-              ? `${photo.name}: this Nikon high-efficiency RAW is shown using its camera JPEG. Full-quality edited export is unavailable; export Original to preserve the RAW.`
+              ? `${photo.name}: this RAW currently uses its camera JPEG. Darkroom will try to decode the original for full-resolution editing and export.`
               : photo.name}
           >
             {photo.renderKind === "camera-jpeg" ? "Camera JPEG preview" : photo.name}
