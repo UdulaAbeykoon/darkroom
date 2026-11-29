@@ -1253,8 +1253,13 @@ vec2 mapToImage(vec2 frameUv, out vec2 localCoordinate) {
   return uCrop.xy + uCrop.zw * (local + 0.5);
 }
 
+// Compute the sampling footprint before any divergent repair/overlay branches.
+// A clone translates UVs, so it shares the same footprint as the destination.
+vec2 sourceGradientX;
+vec2 sourceGradientY;
+
 vec3 sourceAt(vec2 uv) {
-  return texture(uImage, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+  return textureGrad(uImage, clamp(uv, vec2(0.0), vec2(1.0)), sourceGradientX, sourceGradientY).rgb;
 }
 
 vec2 lensBlurSampleOffset(int index) {
@@ -1743,6 +1748,8 @@ void main() {
   vec2 lensVector = uv - 0.5;
   float distortion = uLens0.z / 100.0 + uLens0.y * 0.025;
   uv = 0.5 + lensVector * (1.0 + distortion * dot(lensVector, lensVector) * 0.5);
+  sourceGradientX = dFdx(uv);
+  sourceGradientY = dFdy(uv);
   if (any(greaterThan(abs(localCoordinate), vec2(0.50001))) ||
       any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
     discard;
@@ -2836,6 +2843,20 @@ export class ImageEngine {
       gl.UNSIGNED_BYTE,
       this.sourceImage,
     );
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      throw new Error("The GPU could not load the full-resolution photo. Try closing other graphics-heavy tabs and reopening the photo.");
+    }
+    // Fit views can shrink tens of millions of source pixels into a small
+    // viewport. Bilinear filtering alone samples only four texels and aliases
+    // fine detail/noise. Mipmaps average that footprint while retaining level 0
+    // for 1:1 viewing and full-size exports. Brush masks stay bilinear.
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      throw new Error("The GPU could not prepare a full-quality photo preview. Try closing other graphics-heavy tabs and reopening the photo.");
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 

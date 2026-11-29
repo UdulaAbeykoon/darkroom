@@ -39,6 +39,24 @@ if actual decoding fails, and it is never passed off as full-quality RAW output.
 Original export remains exact. See [the decoder build](../vendor/README.md) for
 pinned sources and reproduction instructions.
 
+## Develop display sampling
+
+Fit-to-window previews use mipmapped source sampling so fine RAW detail is
+averaged over each displayed pixel instead of aliasing into speckles. The
+full-resolution source level remains available when zooming in and exporting.
+This does not change edit recipes, RAW decoding, or export defaults. Source
+texture memory increases by approximately one third; allocation failures report
+an error rather than displaying an incomplete texture.
+
+`tests/preview-quality.html` checks fit and fractional sizes, rotation/crop,
+clone/heal boundaries, preservation of 1:1 source detail and full-size edited
+PNG pixels, and allocation failure handling. Run it against Vite with:
+
+```bash
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs \
+  node scripts/check-preview-quality.mjs http://127.0.0.1:4174
+```
+
 ## Comparison
 
 | Area | Darkroom | Lightroom Classic |
